@@ -10,7 +10,7 @@
 
 int main()
 {
-    uint32_t buf[SCREEN_W * SCREEN_H];
+    uint32_t *buf = malloc(SCREEN_W * SCREEN_H * sizeof(uint32_t));
     struct fenster f = { .title = "renderer3d", .width = SCREEN_W, .height = SCREEN_H, .buf = buf };
     fenster_open(&f);
 
@@ -29,6 +29,7 @@ int main()
     char label_debug[128];
 
     Texture *mars_texture = renderer3d_shader_load_texture("assets/textures/t_mars.png");
+    Texture *npc_ship_1_texture = renderer3d_shader_load_texture("assets/objects/npc_ship_1/t_npc_ship_1.png");
 
     Material m_mars = {
         .texture = mars_texture,
@@ -37,6 +38,17 @@ int main()
             .g = 255,
             .b = 255,
         },
+        .ambient_lighting = 0.0,
+    };
+
+    Material m_npc_ship_1 = {
+        .texture = npc_ship_1_texture,
+        .ambient_color = {
+            .r = 255,
+            .g = 255,
+            .b = 255,
+        },
+        .ambient_lighting = 0.1,
     };
 
     Material m_flat = {
@@ -46,21 +58,32 @@ int main()
             .g = 128,
             .b = 255,
         },
+        .ambient_lighting = 0.1,
     };
 
     Object *cube_object = renderer3d_load_object("assets/cube.obj");
     cube_object->material = &m_flat;
     cube_object->world_transform.position.x = 5;
-    cube_object->world_transform.position.y = -0.61;
+    cube_object->world_transform.position.y = 0.0;
+    cube_object->state = 0;
 
     Object *sphere_object = renderer3d_load_object("assets/objects/sphere/sphere.obj");
     sphere_object->material = &m_mars;
-    sphere_object->world_transform.position.x = 5;
-    sphere_object->world_transform.position.y = 0.61;
+    sphere_object->world_transform.position.x = 500;
+    sphere_object->world_transform.position.y = 0;
+    sphere_object->world_transform.scale = 200;
+    sphere_object->state = 1;
+
+    Object *npc_ship_1_object = renderer3d_load_object("assets/objects/npc_ship_1/npc_ship_1.obj");
+    npc_ship_1_object->material = &m_npc_ship_1;
+    npc_ship_1_object->world_transform.position.x = 200;
+    npc_ship_1_object->world_transform.position.y = 0.0;
+    npc_ship_1_object->world_transform.rotation = M_PI_2 * 0.5;
+    npc_ship_1_object->state = 1;
 
     ObjectList object_list = {
-        .objects = {cube_object, sphere_object},
-        .num_objects = 2
+        .objects = {cube_object, sphere_object, npc_ship_1_object},
+        .num_objects = 3
     };
 
     Light sun = {
@@ -130,9 +153,9 @@ int main()
         memset(f.buf, 0, f.width * f.height * sizeof(uint32_t));
 
         cube_object->world_transform.rotation += delta_time * 0.5;
-        sphere_object->world_transform.rotation -= delta_time * 0.5;
+        //sphere_object->world_transform.rotation -= delta_time * 0.5;
 
-        renderer3d_compute_render_list(render_list, &object_list, &camera);
+        renderer3d_compute_render_list(render_list, &object_list, &camera, &screen);
         renderer3d_render(render_list, &light_list, &camera, &screen);
 
         snprintf(label_stats, sizeof(label_stats), "TRIS: %d", render_list->num_triangles);
@@ -153,6 +176,7 @@ int main()
     }
     
     fenster_close(&f);
+    free(buf);
     
     return 0;
 }

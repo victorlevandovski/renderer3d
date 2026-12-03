@@ -527,14 +527,22 @@ static void renderer3d_rasterize_triangle_shaded(Triangle *triangle, Screen *scr
 
 void renderer3d_compute_triangle_lighting(Triangle *triangle, const LightList *light_list)
 {
-    for (int v = 0; v < 3; v++) {
-        triangle->vertices[v].light = 0.0;
-        for (int l = 0; l < light_list->num_lights; l++) {
-            // ambient + light_intensity * max(0, triangle_normal * light_normal)
-            // ambient + light_intensity * pow((triangle_normal * light_normal + 1) * 0.5, 2); // softer + illuminated sides
-            triangle->vertices[v].light += light_list->lights[l]->normal.x * triangle->vertices[v].normal.x + light_list->lights[l]->normal.y * triangle->vertices[v].normal.y + light_list->lights[l]->normal.z * triangle->vertices[v].normal.z;
+    if (triangle->material->ambient_lighting > 0.0) {
+        for (int v = 0; v < 3; v++) {
+            triangle->vertices[v].light = 0.0;
+            for (int l = 0; l < light_list->num_lights; l++) {
+                triangle->vertices[v].light += triangle->material->ambient_lighting + pow((light_list->lights[l]->normal.x * triangle->vertices[v].normal.x + light_list->lights[l]->normal.y * triangle->vertices[v].normal.y + light_list->lights[l]->normal.z * triangle->vertices[v].normal.z + 1.0) * 0.5, 2);
+            }
+            triangle->vertices[v].light = clamp(triangle->vertices[v].light, 0.0, 1.0);
         }
-        triangle->vertices[v].light = clamp(triangle->vertices[v].light, 0.0, 1.0);
+    } else {
+        for (int v = 0; v < 3; v++) {
+            triangle->vertices[v].light = 0.0;
+            for (int l = 0; l < light_list->num_lights; l++) {
+                triangle->vertices[v].light += fmax(0.0, light_list->lights[l]->normal.x * triangle->vertices[v].normal.x + light_list->lights[l]->normal.y * triangle->vertices[v].normal.y + light_list->lights[l]->normal.z * triangle->vertices[v].normal.z);
+            }
+            triangle->vertices[v].light = clamp(triangle->vertices[v].light, 0.0, 1.0);
+        }
     }
 }
 

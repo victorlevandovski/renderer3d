@@ -42,6 +42,7 @@ typedef struct {
 typedef struct {
     Texture *texture;
     Col3i ambient_color;
+    double ambient_lighting;
 } Material;
 
 typedef struct {
