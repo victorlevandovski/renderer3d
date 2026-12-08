@@ -38,6 +38,10 @@ Object* renderer3d_load_object(char* filename)
     object->state = 1;
     object->attributes = 0;
 
+    object->point_source = malloc(sizeof(PointSource));
+    object->point_source->vertex = (Vertex) { .vertex = VEC3_ZERO };
+    object->point_source->attributes = 0;
+
     return object;
 }
 

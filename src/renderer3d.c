@@ -129,64 +129,83 @@ static Mesh *renderer3d_select_lod_mesh(Object *object, Camera *camera, Screen *
 int renderer3d_compute_render_list(RenderList *render_list, ObjectList *object_list, Camera *camera, Screen *screen)
 {
     int num_triangles = 0;
+    int num_points = 0;
 
     // required for discarding invisible triangles
     viewport_k = tan(camera->fov * 0.5 * DEG2RAD);
     viewport_k2 = viewport_k * viewport_k;
 
+    double pixel_angular_resolution = (camera->fov * DEG2RAD) / fmax(screen->width, screen->height);
+
     for (int o = 0; o < object_list->num_objects; o++) {
-        if (!object_list->objects[o]->state)
+        Object *object = object_list->objects[o];
+
+        if (!object->state)
             continue;
 
-        renderer3d_compute_camera_transform(&object_list->objects[o]->world_transform, &object_list->objects[o]->camera_transform, camera);
+        renderer3d_compute_camera_transform(&object->world_transform, &object->camera_transform, camera);
 
-        if (!renderer3d_is_transformed_object_in_viewport(object_list->objects[o], camera))
+        if (!renderer3d_is_transformed_object_in_viewport(object, camera))
             continue;
 
-        Mesh *mesh = renderer3d_select_lod_mesh(object_list->objects[o], camera, screen);
+        double object_angular_size = 1.0;
 
-        double rotation_angle = object_list->objects[o]->world_transform.rotation - camera->transform.rotation;
-        double rotation_sin = sin(rotation_angle);
-        double rotation_cos = cos(rotation_angle);
+        if (object->camera_transform.position.y > 0.0) {
+            object_angular_size = (2.0 * object->radius * object->world_transform.scale) / object->camera_transform.position.y;
+        }
 
-        for (int t = 0; t < mesh->num_triangles; t++) {
-            // Begin rotating the average normal, rotate only the Y first so we can run a fast discard check
-            mesh->triangles_transformed[t].normal.y = mesh->triangles_local[t].normal.x * rotation_sin + mesh->triangles_local[t].normal.y * rotation_cos;
+        // This simplified approach is fine for now, should update to use the actual angular size with current rotation
 
-            // Early discard of triangles that point away from camera. The number might need tweaking.
-            // Also it is possible to calculate the number per-mesh based on how far it is in front of a camera.
-            // Far objects in the middle of the camera may use pretty aggressive values like 0.01-0.05
-            if (mesh->triangles_transformed[t].normal.y > 0.5)
-                continue;
+        if (object_angular_size >= pixel_angular_resolution * 3.0) { /* Proceed with normal render */
+            Mesh *mesh = renderer3d_select_lod_mesh(object, camera, screen);
 
-            // Finish the average normal rotation
-            mesh->triangles_transformed[t].normal.x = mesh->triangles_local[t].normal.x * rotation_cos - mesh->triangles_local[t].normal.y * rotation_sin;
+            double rotation_angle = object->world_transform.rotation - camera->transform.rotation;
+            double rotation_sin = sin(rotation_angle);
+            double rotation_cos = cos(rotation_angle);
 
-            // Translate/rotate everything else
-            for (int v = 0; v < 3; v++) {
-                double x_rotated = mesh->triangles_local[t].vertices[v].vertex.x * rotation_cos - mesh->triangles_local[t].vertices[v].vertex.y * rotation_sin;
-                double y_rotated = mesh->triangles_local[t].vertices[v].vertex.x * rotation_sin + mesh->triangles_local[t].vertices[v].vertex.y * rotation_cos;
-                mesh->triangles_transformed[t].vertices[v].vertex.x = x_rotated * object_list->objects[o]->world_transform.scale + object_list->objects[o]->camera_transform.position.x;
-                mesh->triangles_transformed[t].vertices[v].vertex.y = y_rotated * object_list->objects[o]->world_transform.scale + object_list->objects[o]->camera_transform.position.y;
-                mesh->triangles_transformed[t].vertices[v].vertex.z = mesh->triangles_local[t].vertices[v].vertex.z * object_list->objects[o]->world_transform.scale + object_list->objects[o]->camera_transform.position.z;
-                mesh->triangles_transformed[t].vertices[v].normal.x = mesh->triangles_local[t].vertices[v].normal.x * rotation_cos - mesh->triangles_local[t].vertices[v].normal.y * rotation_sin;
-                mesh->triangles_transformed[t].vertices[v].normal.y = mesh->triangles_local[t].vertices[v].normal.x * rotation_sin + mesh->triangles_local[t].vertices[v].normal.y * rotation_cos;
+            for (int t = 0; t < mesh->num_triangles; t++) {
+                // Begin rotating the average normal, rotate only the Y first so we can run a fast discard check
+                mesh->triangles_transformed[t].normal.y = mesh->triangles_local[t].normal.x * rotation_sin + mesh->triangles_local[t].normal.y * rotation_cos;
+
+                // Early discard of triangles that point away from camera. The number might need tweaking.
+                // Also it is possible to calculate the number per-mesh based on how far it is in front of a camera.
+                // Far objects in the middle of the camera may use pretty aggressive values like 0.01-0.05
+                if (mesh->triangles_transformed[t].normal.y > 0.5)
+                    continue;
+
+                // Finish the average normal rotation
+                mesh->triangles_transformed[t].normal.x = mesh->triangles_local[t].normal.x * rotation_cos - mesh->triangles_local[t].normal.y * rotation_sin;
+
+                // Translate/rotate everything else
+                for (int v = 0; v < 3; v++) {
+                    double x_rotated = mesh->triangles_local[t].vertices[v].vertex.x * rotation_cos - mesh->triangles_local[t].vertices[v].vertex.y * rotation_sin;
+                    double y_rotated = mesh->triangles_local[t].vertices[v].vertex.x * rotation_sin + mesh->triangles_local[t].vertices[v].vertex.y * rotation_cos;
+                    mesh->triangles_transformed[t].vertices[v].vertex.x = x_rotated * object->world_transform.scale + object->camera_transform.position.x;
+                    mesh->triangles_transformed[t].vertices[v].vertex.y = y_rotated * object->world_transform.scale + object->camera_transform.position.y;
+                    mesh->triangles_transformed[t].vertices[v].vertex.z = mesh->triangles_local[t].vertices[v].vertex.z * object->world_transform.scale + object->camera_transform.position.z;
+                    mesh->triangles_transformed[t].vertices[v].normal.x = mesh->triangles_local[t].vertices[v].normal.x * rotation_cos - mesh->triangles_local[t].vertices[v].normal.y * rotation_sin;
+                    mesh->triangles_transformed[t].vertices[v].normal.y = mesh->triangles_local[t].vertices[v].normal.x * rotation_sin + mesh->triangles_local[t].vertices[v].normal.y * rotation_cos;
+                }
+
+                // todo: additionally check if mesh is fully in viewport to skip per-triangle check
+                if (!renderer3d_is_triangle_in_viewport(&mesh->triangles_transformed[t]))
+                    continue;
+
+                mesh->triangles_transformed[t].material = object->material;
+
+                render_list->triangles[num_triangles++] = &mesh->triangles_transformed[t];
             }
-
-            // todo: additionally check if mesh is fully in viewport to skip per-triangle check
-            // not sure if it helps at all
-            //if (!renderer3d_is_triangle_in_viewport(&mesh->triangles_transformed[t]))
-            //    continue;
-
-            mesh->triangles_transformed[t].material = object_list->objects[o]->material;
-
-            render_list->triangles[num_triangles++] = &mesh->triangles_transformed[t];
+        } else { /* Render as a point source */
+            object->point_source->vertex.vertex = object->camera_transform.position;
+            object->point_source->material = object->material;
+            render_list->points[num_points++] = object->point_source;
         }
     }
 
     render_list->num_triangles = num_triangles;
+    render_list->num_points = num_points;
 
-    return num_triangles;
+    return num_triangles + num_points;
 }
 
 static double viewport_d;
@@ -213,11 +232,10 @@ static Col3i renderer3d_get_texel_color(Triangle *triangle, double uv_x, double 
 
     for (int i = 0; i < 2; i++) {
         if (triangle->mipmap_multipliers[i] > EPSILON) {
-            int t_x = (int) (uv_x * triangle->material->texture->mipmaps[triangle->mipmap_levels[i]].width);
-            int t_y = (int) (uv_y * triangle->material->texture->mipmaps[triangle->mipmap_levels[i]].height);
-            uint32_t t_color = triangle->material->texture->mipmaps[triangle->mipmap_levels[i]].data[
-                (triangle->material->texture->mipmaps[triangle->mipmap_levels[i]].height - t_y) * triangle->material->texture->mipmaps[triangle->mipmap_levels[i]].width + t_x
-            ];
+            Bitmap *mipmap = &triangle->material->texture->mipmaps[triangle->mipmap_levels[i]];
+            int t_x = (int) (uv_x * mipmap->width);
+            int t_y = (int) (uv_y * mipmap->height);
+            uint32_t t_color = mipmap->data[(mipmap->height - t_y) * mipmap->width + t_x];
             r += (uint8_t) (((t_color >> 16) & 0xff) * triangle->mipmap_multipliers[i]);
             g += (uint8_t) (((t_color >> 8) & 0xff) * triangle->mipmap_multipliers[i]);
             b += (uint8_t) ((t_color & 0xff) * triangle->mipmap_multipliers[i]);
@@ -525,6 +543,19 @@ static void renderer3d_rasterize_triangle_shaded(Triangle *triangle, Screen *scr
     }
 }
 
+static void renderer3d_rasterize_point_source(PointSource *point, Screen *screen)
+{
+    point->w_inv = 1.0 / point->vertex.vertex.z;
+    int x = (int) ceil(point->vertex.vertex.x);
+    int y = (int) ceil(point->vertex.vertex.y) + 1;
+
+    if (x < 0 || x >= screen->width || y < 0 || y >= screen->height) { return; }
+
+    if (z_buffer[screen->width * y + x] > point->w_inv) return;
+    pixel(screen, x, y) = col3i_to_uint32_t(COL3I_WHITE);
+    z_buffer[screen->width * y + x] = point->w_inv;
+}
+
 void renderer3d_compute_triangle_lighting(Triangle *triangle, const LightList *light_list)
 {
     if (triangle->material->ambient_lighting > 0.0) {
@@ -558,6 +589,16 @@ void renderer3d_compute_triangle_for_rasterization(Triangle *triangle, Camera *c
     }
 }
 
+static void renderer3d_compute_point_source_for_rasterization(PointSource *point, Camera *camera, Screen *screen)
+{
+    double x_screen = viewport_d * point->vertex.vertex.x / point->vertex.vertex.y + (double) screen->width_2;
+    double y_screen = viewport_d * point->vertex.vertex.z / point->vertex.vertex.y + (double) screen->height_2;
+
+    point->vertex.vertex.z = point->vertex.vertex.y; // used as w
+    point->vertex.vertex.x = x_screen;
+    point->vertex.vertex.y = y_screen;
+}
+
 void renderer3d_render_triangle(Triangle *triangle, Screen *screen)
 {
     renderer3d_rasterize_triangle_shaded(triangle, screen);
@@ -568,7 +609,7 @@ void renderer3d_render(const RenderList *render_list, LightList *light_list, Cam
 {
     memset(z_buffer, 0, screen->width * screen->height * sizeof(double));
 
-    renderer3d_render_background(camera, screen);
+    //renderer3d_render_background(camera, screen);
 
     viewport_d = 1.0 / tan(camera->fov * DEG2RAD * 0.5);
     viewport_d *= screen->height_2;
@@ -583,14 +624,22 @@ void renderer3d_render(const RenderList *render_list, LightList *light_list, Cam
         };
     }
 
-    for (int i = 0; i < render_list->num_triangles; i++) {
-        renderer3d_compute_triangle_for_rasterization(render_list->triangles[i], camera, screen);
+    for (int t = 0; t < render_list->num_triangles; t++) {
+        Triangle *triangle = render_list->triangles[t];
 
-        render_list->triangles[i]->area = renderer3d_area(render_list->triangles[i]->vertices[0].vertex, render_list->triangles[i]->vertices[1].vertex, render_list->triangles[i]->vertices[2].vertex);
-        if (render_list->triangles[i]->area < 0.0) continue;
+        renderer3d_compute_triangle_for_rasterization(triangle, camera, screen);
 
-        renderer3d_compute_triangle_lighting(render_list->triangles[i], light_list);
-        renderer3d_render_triangle(render_list->triangles[i], screen);
+        triangle->area = renderer3d_area(triangle->vertices[0].vertex, triangle->vertices[1].vertex, triangle->vertices[2].vertex);
+        if (triangle->area < 0.0) continue;
+
+        renderer3d_compute_triangle_lighting(triangle, light_list);
+        renderer3d_render_triangle(triangle, screen);
+    }
+
+    for (int p = 0; p < render_list->num_points; p++) {
+        PointSource *point = render_list->points[p];
+        renderer3d_compute_point_source_for_rasterization(point, camera, screen);
+        renderer3d_rasterize_point_source(point, screen);
     }
 
     if (0)
@@ -602,7 +651,7 @@ void renderer3d_render(const RenderList *render_list, LightList *light_list, Cam
         Col3i c = uint32_t_to_col3i(p);
         c.r = c.r > 128 ? mini(c.r + intensity, 255) : mini(c.r + intensity * 2, 255);
         c.g = c.g > 128 ? mini(c.g + intensity, 255) : mini(c.g + intensity * 2, 255);
-        c.r = c.b > 128 ? mini(c.b + intensity, 255) : mini(c.b + intensity * 2, 255);
+        c.b = c.b > 128 ? mini(c.b + intensity, 255) : mini(c.b + intensity * 2, 255);
         pixel(screen, x, y) = col3i_to_uint32_t(c);
     }
 }

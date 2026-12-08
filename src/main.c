@@ -158,7 +158,7 @@ int main()
         renderer3d_compute_render_list(render_list, &object_list, &camera, &screen);
         renderer3d_render(render_list, &light_list, &camera, &screen);
 
-        snprintf(label_stats, sizeof(label_stats), "TRIS: %d", render_list->num_triangles);
+        snprintf(label_stats, sizeof(label_stats), "TRIS: %d  PTS: %d", render_list->num_triangles, render_list->num_points);
         fenster_text(&f, 8, 24, label_stats, 2, 0x666666);
 
         snprintf(label_debug, sizeof(label_debug), "CAM  P: %.1f %.1f  R: %.1f  FOV: %.1f", camera.transform.position.x, camera.transform.position.y, camera.transform.rotation, camera.fov);

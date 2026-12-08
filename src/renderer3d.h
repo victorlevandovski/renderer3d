@@ -8,6 +8,7 @@
 #define MESH_LOD_MAX_LEVELS 4
 #define LIGHT_LIST_MAX_LIGHTS 4
 #define RENDER_LIST_MAX_TRIANGLES 32768
+#define RENDER_LIST_MAX_POINTS 1024
 
 #define WIREFRAME_COLOR 0x7744bb
 #define OVERRIDE_SHADING_COLOR 0
@@ -66,6 +67,14 @@ typedef struct {
 } Triangle;
 
 typedef struct {
+    Vertex vertex;
+    Material *material;
+    double w_inv;
+    double light;
+    int attributes;
+} PointSource;
+
+typedef struct {
     Vec3 position;
     double rotation;
     double scale;
@@ -84,6 +93,7 @@ typedef struct {
 typedef struct {
     Mesh *meshes[1 + MESH_LOD_MAX_LEVELS]; // main mesh + optional LOD meshes
     unsigned int num_lod_meshes;
+    PointSource *point_source; // render as a single point if object is too far away
     Material *material;
     Transform world_transform;
     Transform camera_transform;
@@ -112,7 +122,9 @@ typedef struct {
 
 typedef struct {
     Triangle *triangles[RENDER_LIST_MAX_TRIANGLES];
+    PointSource *points[RENDER_LIST_MAX_POINTS];
     unsigned int num_triangles;
+    unsigned int num_points;
 } RenderList;
 
 typedef struct {
